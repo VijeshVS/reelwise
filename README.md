@@ -104,7 +104,7 @@ Provision the demo resources (account, project, flags, rules, SDK key) with
   --prod`). Set `window.REELWISE_API_BASE` in `frontend/config.js` to the
   Render origin **before** deploying, so the site calls the API cross-origin.
   `reelwise.vercel.app` belongs to an unrelated project, so the production
-  domain is `reelwise-gamma.vercel.app`; `reelwise-demo.vercel.app` is an
-  alias to the current production deployment — re-run
-  `vercel alias set <production-url> reelwise-demo.vercel.app` after a
-  redeploy if you want the alias to follow.
+  domain is `reelwise-gamma.vercel.app` and `reelwise-demo.vercel.app` is an
+  alias that follows production deployments. The Vercel project's Root
+  Directory must be `frontend` — with the repo root (`'.'`) a git-push
+  deployment builds nothing and every URL answers `404 NOT_FOUND`.
