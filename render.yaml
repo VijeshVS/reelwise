@@ -1,0 +1,32 @@
+# Render Blueprint for the Reelwise API (backend only).
+# The frontend is a separate static deployment on Vercel (frontend/).
+# Free instances spin down after ~15 minutes idle: the first request after
+# that pays a 1-2 minute cold start, which the frontend's boot gate polls
+# through via /healthz.
+services:
+  - type: web
+    name: reelwise-api
+    runtime: python
+    plan: free
+    region: oregon
+    branch: main
+    autoDeploy: true
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.11"
+      - key: CATALYST_HOST
+        value: https://catalyst-api-uakz.onrender.com
+      - key: CATALYST_ENV
+        value: dev
+      # Supplied out of band. Never commit a real SDK key.
+      - key: CATALYST_SDK_KEY
+        sync: false
+      - key: CATALYST_PROJECT_ID
+        sync: false
+      # Deployed Vercel frontend origin (or * while the demo is public).
+      - key: CORS_ORIGINS
+        sync: false
