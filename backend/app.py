@@ -6,10 +6,9 @@ cross-origin. Set `SERVE_STATIC=1` only for the local one-process mode.
 
 The FastAPI process owns one Catalyst client. Every request refreshes the
 snapshot once (a conditional GET, so an unchanged environment is a cheap 304)
-and then evaluates the five demo flags locally for the simulated viewer.
+and then evaluates the three demo flags locally for the simulated viewer.
 
-The ranking itself is plain Python in `recommender.py`; the flags decide which
-signals are allowed to run, and every response explains the decision.
+The flags control personalized picks, the early-access shelf and autoplay.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from catalog import COUNTRY_LABELS, GENRES, PLANS
+from catalog import PLANS
 from recommender import early_access_shelf, rank_personalized, trending
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -48,18 +47,6 @@ FLAG_META: list[tuple[str, str, str, str]] = [
         "Personalized engine",
         "master",
         "Master switch. Off serves the global trending rail.",
-    ),
-    (
-        "location-aware-ranking",
-        "Location-aware ranking",
-        "targeting",
-        "Boosts titles that are popular in the viewer's market.",
-    ),
-    (
-        "genre-affinity-boost",
-        "Genre affinity boost",
-        "targeting",
-        "Ranks titles in the genre the viewer watches most.",
     ),
     (
         "premium-shelf",
@@ -78,6 +65,12 @@ FLAG_META: list[tuple[str, str, str, str]] = [
 FLAG_KEYS = [key for key, *_ in FLAG_META]
 
 
+def _demo_keys(client: CatalystClient) -> list[str]:
+    """An existing project may have other flags in its snapshot."""
+    snapshot = client.snapshot
+    return [key for key in FLAG_KEYS if snapshot and snapshot.get(key)]
+
+
 def build_client() -> CatalystClient:
     """Create the SDK client from the example's local .env."""
     try:
@@ -86,7 +79,7 @@ def build_client() -> CatalystClient:
             project_id=os.getenv("CATALYST_PROJECT_ID", ""),
             env=os.getenv("CATALYST_ENV", "dev"),
             host=os.getenv("CATALYST_HOST") or None,
-            # One explicit refresh per request, then five local decisions.
+            # One explicit refresh per request, then three local decisions.
             refresh_on_evaluate=False,
         )
     except ConfigurationError as exc:
@@ -147,19 +140,6 @@ def healthz() -> dict[str, Any]:
     return {"status": "ok", "service": "reelwise-api"}
 
 
-def _normalise_country(value: str) -> str:
-    code = value.strip().upper()
-    return code if code in COUNTRY_LABELS else ""
-
-
-def _normalise_genre(value: str) -> str:
-    wanted = value.strip().lower()
-    for genre in GENRES:
-        if genre.lower() == wanted:
-            return genre
-    return ""
-
-
 def _normalise_plan(value: str) -> str:
     plan = value.strip().lower()
     return plan if plan in PLANS else "free"
@@ -204,8 +184,6 @@ def _flag_payload(
 @app.get("/api/recommendations")
 def recommendations(
     user_id: str = Query(default="viewer-1", max_length=80),
-    country: str = Query(default="IN", max_length=8),
-    genre: str = Query(default="Sci-Fi", max_length=32),
     plan: str = Query(default="premium", max_length=16),
 ) -> JSONResponse:
     """Refresh the snapshot once, evaluate the flags, then rank locally."""
@@ -216,8 +194,6 @@ def recommendations(
             status_code=503,
         )
     user_id = user_id.strip() or "viewer-1"
-    country_code = _normalise_country(country)
-    genre_value = _normalise_genre(genre)
     plan_value = _normalise_plan(plan)
 
     notice: str | None = None
@@ -233,23 +209,12 @@ def recommendations(
             "flag is false and Reelwise is serving its fallback rail."
         )
 
-    attributes: dict[str, Any] = {"plan": plan_value}
-    if country_code:
-        attributes["country"] = country_code
-    if genre_value:
-        attributes["favorite_genre"] = genre_value
-
-    viewer = client.for_user(user_id, attributes)
+    viewer = client.for_user(user_id, {"plan": plan_value})
     results, flags_by_key = _flag_payload(client, viewer, user_id)
 
     engine_on = results["recommendation-engine"].value
     if engine_on and not degraded:
-        items = rank_personalized(
-            country_code,
-            genre_value,
-            use_location=results["location-aware-ranking"].value,
-            use_genre=results["genre-affinity-boost"].value,
-        )
+        items = rank_personalized(user_id)
         mode = "personalized"
     else:
         items = trending()
@@ -271,10 +236,6 @@ def recommendations(
     payload = {
         "audience": {
             "user_id": user_id,
-            "country": country_code,
-            "country_label": COUNTRY_LABELS.get(country_code, "Global"),
-            "genre": genre_value,
-            "genre_label": genre_value or "Surprise me",
             "plan": plan_value,
         },
         "mode": mode,
@@ -297,7 +258,7 @@ def recommendations(
             "host": client.host,
             "refreshes": client.stats["refreshes"],
             "not_modified": client.stats["not_modified"],
-            "flag_count": len(snapshot) if snapshot else 0,
+            "flag_count": len(_demo_keys(client)),
             "degraded": degraded,
         },
         "notice": notice,
@@ -313,11 +274,12 @@ def health() -> JSONResponse:
             {"status": "degraded", "detail": "Catalyst client is not configured."},
             status_code=503,
         )
+    keys = _demo_keys(client)
     return JSONResponse(
         {
             "status": "ok",
-            "sdk": client.stats,
-            "flags": client.flag_keys(),
+            "sdk": {**client.stats, "flag_count": len(keys)},
+            "flags": keys,
         }
     )
 

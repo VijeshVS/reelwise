@@ -12,7 +12,6 @@ const REGION_LABELS = {
   IS: "Iceland",
   AE: "UAE",
 };
-const COUNTRY_CODES = new Set(["IN", "US", "GB", "JP", "DE", "BR", ""]);
 const PLANS = new Set(["free", "premium", "family"]);
 
 // "" = same origin (local one-process mode). Deployed on Vercel this is the
@@ -36,8 +35,6 @@ const REASON_TEXT = {
 
 const state = {
   userId: "viewer-1",
-  country: "IN",
-  genre: "Sci-Fi",
   plan: "premium",
   data: null,
   controller: null,
@@ -48,8 +45,6 @@ const state = {
 
 const els = {
   form: document.querySelector("#viewer-form"),
-  country: document.querySelector("#country"),
-  genre: document.querySelector("#genre"),
   userId: document.querySelector("#user-id"),
   shuffle: document.querySelector("#shuffle"),
   envPill: document.querySelector("#env-pill"),
@@ -106,8 +101,6 @@ function make(tag, className, text) {
 function params() {
   return new URLSearchParams({
     user_id: state.userId,
-    country: state.country,
-    genre: state.genre,
     plan: state.plan,
   });
 }
@@ -119,20 +112,12 @@ function syncUrl() {
 
 function hydrateFromUrl() {
   const query = new URLSearchParams(location.search);
-  const country = (query.get("country") ?? "IN").toUpperCase();
-  const genre = query.get("genre") ?? "Sci-Fi";
   const plan = (query.get("plan") ?? "premium").toLowerCase();
   const userId = (query.get("user_id") ?? "viewer-1").trim();
 
-  if (COUNTRY_CODES.has(country)) state.country = country;
   if (PLANS.has(plan)) state.plan = plan;
   if (userId) state.userId = userId.slice(0, 80);
-  if ([...els.genre.options].some((option) => option.value === genre)) {
-    state.genre = genre;
-  }
 
-  els.country.value = state.country;
-  els.genre.value = state.genre;
   els.userId.value = state.userId;
   const planInput = els.form.querySelector(`input[name="plan"][value="${state.plan}"]`);
   if (planInput) planInput.checked = true;
@@ -145,8 +130,6 @@ function formatRuntime(minutes) {
 }
 
 function signalClass(text) {
-  if (text.startsWith("Popular in")) return "signal location";
-  if (text.startsWith("Matches your")) return "signal genre";
   if (text.startsWith("Early access")) return "signal premium";
   return "signal neutral";
 }
@@ -222,7 +205,7 @@ function render(data) {
   els.modeEyebrow.textContent = personalized ? "Personalized rail" : "Fallback rail";
   els.railTitle.textContent = personalized ? "Recommended for you" : "Trending now";
   els.railSubtitle.textContent = personalized
-    ? `${data.recommendations.length} titles · ${audience.country_label} · ${audience.genre_label} · ${PLAN_LABELS[audience.plan]} plan`
+    ? `${data.recommendations.length} titles · Simulated matches for ${audience.user_id} · ${PLAN_LABELS[audience.plan]} plan`
     : "Global popularity · the recommendation-engine master switch is off";
   els.modeBadge.dataset.mode = mode;
   els.modeLabel.textContent = personalized ? "Personalized engine" : "Trending fallback";
@@ -446,16 +429,6 @@ function closeDetail() {
 
 els.form.addEventListener("submit", (event) => {
   event.preventDefault();
-  load();
-});
-
-els.country.addEventListener("change", () => {
-  state.country = els.country.value;
-  load();
-});
-
-els.genre.addEventListener("change", () => {
-  state.genre = els.genre.value;
   load();
 });
 
